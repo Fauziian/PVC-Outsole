@@ -18,6 +18,8 @@ return [
 
     'name' => env('APP_NAME', 'Laravel'),
 
+    'show_demo_accounts' => env('APP_SHOW_DEMO_ACCOUNTS', false),
+
     /*
     |--------------------------------------------------------------------------
     | Application Environment

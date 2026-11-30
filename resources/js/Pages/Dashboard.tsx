@@ -6,7 +6,7 @@ import {
   UserCheck, TrendingUp, RefreshCw, ArrowRight 
 } from "lucide-react";
 
-type Role = "admin" | "hr" | "warehouse";
+type Role = "admin" | "hr" | "warehouse" | "warehouse_head" | "leadership";
 
 interface DashboardProps {
   role: Role;

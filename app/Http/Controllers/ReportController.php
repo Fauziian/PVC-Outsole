@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Karyawan;
 use App\Models\Absensi;
+use App\Services\AttendanceExceptionService;
+use App\Services\PayrollWorkbook;
 use App\Models\KomponenGaji;
 use App\Models\BarangPvc;
 use App\Models\BarangMasuk;
@@ -42,7 +44,7 @@ class ReportController extends Controller
     /**
      * Export Laporan Penggajian Bulanan ke Excel (Format XLSX).
      */
-    public function exportPayrollExcel(Request $request): StreamedResponse
+    public function exportPayrollExcel(Request $request, PayrollWorkbook $workbook): StreamedResponse
     {
         $periode = $request->input('periode', now()->format('Y-m'));
         if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $periode)) {
@@ -53,51 +55,9 @@ class ReportController extends Controller
             ->where('periode', $periode)
             ->get();
 
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-        $sheet->setTitle('Laporan Penggajian');
-
-        // Header
-        $sheet->setCellValue('A1', 'LAPORAN REKAPITULASI PENGGAJIAN SUMBER PVC OUTSOLE TALI JEPIT');
-        $sheet->setCellValue('A2', 'PERIODE: ' . $periode);
-        $sheet->mergeCells('A1:J1');
-        $sheet->mergeCells('A2:J2');
-
-        // Kolom
-        $sheet->setCellValue('A4', 'No');
-        $sheet->setCellValue('B4', 'Nama Karyawan');
-        $sheet->setCellValue('C4', 'Jabatan');
-        $sheet->setCellValue('D4', 'Masa Kerja');
-        $sheet->setCellValue('E4', 'Tarif / Jam');
-        $sheet->setCellValue('F4', 'Jam Normal');
-        $sheet->setCellValue('G4', 'Upah Normal');
-        $sheet->setCellValue('H4', 'Jam Lembur');
-        $sheet->setCellValue('I4', 'Upah Lembur');
-        $sheet->setCellValue('J4', 'Total Gaji');
-
-        $rowNum = 5;
-        foreach ($payroll as $index => $p) {
-            $kategori = $p->rincian['kategori_masa_kerja'] ?? $p->karyawan->kategori_masa_kerja;
-            $sheet->setCellValue('A' . $rowNum, $index + 1);
-            $sheet->setCellValue('B' . $rowNum, $p->karyawan->nama);
-            $sheet->setCellValue('C' . $rowNum, $p->karyawan->jabatan);
-            $sheet->setCellValue('D' . $rowNum, $kategori === 'B' ? '>= 5 Tahun' : '< 5 Tahun');
-            $sheet->setCellValue('E' . $rowNum, $p->tarif_per_jam);
-            $sheet->setCellValue('F' . $rowNum, $p->total_jam_normal);
-            $sheet->setCellValue('G' . $rowNum, $p->gaji_pokok);
-            $sheet->setCellValue('H' . $rowNum, $p->jam_lembur);
-            $sheet->setCellValue('I' . $rowNum, $p->insentif_lembur);
-            $sheet->setCellValue('J' . $rowNum, $p->total_gaji);
-            $rowNum++;
-        }
-
-        // Total
-        $sheet->setCellValue('D' . $rowNum, 'TOTAL');
-        $sheet->setCellValue('F' . $rowNum, "=SUM(F5:F" . ($rowNum - 1) . ")");
-        $sheet->setCellValue('G' . $rowNum, "=SUM(G5:G" . ($rowNum - 1) . ")");
-        $sheet->setCellValue('H' . $rowNum, "=SUM(H5:H" . ($rowNum - 1) . ")");
-        $sheet->setCellValue('I' . $rowNum, "=SUM(I5:I" . ($rowNum - 1) . ")");
-        $sheet->setCellValue('J' . $rowNum, "=SUM(J5:J" . ($rowNum - 1) . ")");
+        $spreadsheet = $workbook->build($periode, $payroll->sortBy(
+            fn (KomponenGaji $row) => $row->karyawan->nama, SORT_NATURAL | SORT_FLAG_CASE
+        )->values());
 
         $writer = new Xlsx($spreadsheet);
 
@@ -141,16 +101,18 @@ class ReportController extends Controller
 
         $sheet->setCellValue('A1', 'LAPORAN MUTASI STOK PRODUK JADI SUMBER PVC OUTSOLE & TALI JEPIT');
         $sheet->setCellValue('A2', 'BULAN: ' . $bulan);
-        $sheet->mergeCells('A1:G1');
-        $sheet->mergeCells('A2:G2');
+        $sheet->mergeCells('A1:K1');
+        $sheet->mergeCells('A2:K2');
 
         $sheet->setCellValue('A4', 'No');
         $sheet->setCellValue('B4', 'Kode Barang');
         $sheet->setCellValue('C4', 'Nama Produk');
-        $sheet->setCellValue('D4', 'Stok Minimum');
-        $sheet->setCellValue('E4', 'Total Masuk');
-        $sheet->setCellValue('F4', 'Total Keluar');
-        $sheet->setCellValue('G4', 'Stok Saat Ini');
+        $sheet->setCellValue('D4', 'Stok Minimum (kodi)');
+        $sheet->setCellValue('E4', 'Total Masuk (kodi)');
+        $sheet->setCellValue('F4', 'Total Keluar (kodi)');
+        $sheet->setCellValue('G4', 'Stok Saat Ini (kodi)');
+
+        $sheet->fromArray(['Model', 'Warna', 'Ukuran', 'Logo'], null, 'H4');
 
         $rowNum = 5;
         foreach ($barangs as $index => $b) {
@@ -164,6 +126,7 @@ class ReportController extends Controller
             $sheet->setCellValue('E' . $rowNum, $totalMasuk);
             $sheet->setCellValue('F' . $rowNum, $totalKeluar);
             $sheet->setCellValue('G' . $rowNum, $b->stok_saat_ini);
+            $sheet->fromArray([$b->kode_model, $b->warna, $b->labelUkuran(), $b->merek_logo], null, 'H'.$rowNum);
             $rowNum++;
         }
 
@@ -181,19 +144,22 @@ class ReportController extends Controller
     /**
      * Download Laporan Rekap Kehadiran PDF.
      */
-    public function downloadAttendancePdf(Request $request)
+    public function downloadAttendancePdf(Request $request, AttendanceExceptionService $absence)
     {
         $bulan = $request->input('bulan', now()->format('Y-m'));
         if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $bulan)) {
             $bulan = now()->format('Y-m');
         }
 
-        // Ambil karyawan aktif atau yang memiliki absensi di bulan ini (S-06)
+        $exceptions = $absence->approvedMonthly($bulan);
+
+        // Ambil karyawan aktif atau yang memiliki riwayat pada bulan ini.
         $karyawans = Karyawan::where('is_active', true)
             ->orWhereHas('absensi', function ($q) use ($bulan) {
                 $q->whereYear('tanggal', substr($bulan, 0, 4))
                   ->whereMonth('tanggal', substr($bulan, 5, 2));
             })
+            ->orWhereIn('id', $exceptions->keys())
             ->get();
 
         $rekap = [];
@@ -207,10 +173,12 @@ class ReportController extends Controller
                 'nama' => $emp->nama,
                 'jabatan' => $emp->jabatan,
                 'penuh' => $abs->where('status_kehadiran', 'Penuh')->count(),
-                'jam_lebih' => $abs->where('status_kehadiran', 'Jam Lebih')->count(),
                 'lembur' => $abs->where('status_kehadiran', 'Lembur')->count(),
                 'setengah_hari' => $abs->where('status_kehadiran', 'Setengah Hari')->count(),
                 'total_hadir' => $abs->count(),
+                'izin' => (int) ($exceptions[$emp->id]['izin'] ?? 0),
+                'sakit' => (int) ($exceptions[$emp->id]['sakit'] ?? 0),
+                'tanpa_keterangan' => (int) ($exceptions[$emp->id]['tanpa_keterangan'] ?? 0),
             ];
         }
 

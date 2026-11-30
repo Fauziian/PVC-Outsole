@@ -20,11 +20,16 @@ class BarangPvc extends Model
     protected $table = 'barang_pvc';
 
     protected $fillable = [
+        'diarsipkan',
         'nama_barang',
         'kode_barang',
         'kategori',
         'jenis',
         'warna',
+        'kode_model',
+        'ukuran',
+        'ukuran_akhir',
+        'merek_logo',
         'satuan',
         'stok_minimum',
         'stok_saat_ini',
@@ -34,6 +39,9 @@ class BarangPvc extends Model
     protected function casts(): array
     {
         return [
+            'ukuran' => 'integer',
+            'diarsipkan' => 'boolean',
+            'ukuran_akhir' => 'integer',
             'stok_minimum'  => 'integer',
             'stok_saat_ini' => 'integer',
         ];
@@ -41,14 +49,8 @@ class BarangPvc extends Model
 
     // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-    public const THRESHOLD_MENIPIS_MULTIPLIER = 1.3;
-
     /**
-     * Dapatkan status stok: 'kosong', 'kritis', 'menipis', atau 'aman'.
-     * - kosong  : stok_saat_ini = 0
-     * - kritis  : stok_saat_ini <= stok_minimum
-     * - menipis : stok_saat_ini > stok_minimum && stok_saat_ini <= (stok_minimum * 1.3)
-     * - aman    : stok_saat_ini > (stok_minimum * 1.3)
+     * Bedakan stok habis, stok di bawah/pada batas minimum, dan stok tersedia.
      */
     public function getStatusStokAttribute(): string
     {
@@ -56,15 +58,31 @@ class BarangPvc extends Model
             return 'kosong';
         }
         if ($this->stok_saat_ini <= $this->stok_minimum) {
-            return 'kritis';
-        }
-        if ($this->stok_saat_ini <= ($this->stok_minimum * self::THRESHOLD_MENIPIS_MULTIPLIER)) {
             return 'menipis';
         }
         return 'aman';
     }
 
+    public function scopeAktif(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->where('diarsipkan', false);
+    }
+
+    public function labelUkuran(): ?string
+    {
+        if ($this->ukuran === null) {
+            return null;
+        }
+
+        return $this->ukuran_akhir ? "{$this->ukuran}–{$this->ukuran_akhir}" : (string) $this->ukuran;
+    }
+
     // ─── Relationships ────────────────────────────────────────────────────────────
+
+    public function penyesuaianStok(): HasMany
+    {
+        return $this->hasMany(PenyesuaianStok::class, 'id_barang');
+    }
 
     public function barangMasuk(): HasMany
     {

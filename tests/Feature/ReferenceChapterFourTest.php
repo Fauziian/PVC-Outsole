@@ -19,7 +19,7 @@ use Tests\TestCase;
 
 class ReferenceChapterFourTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase, InteractsWithStockApprovals;
 
     private function makeUser(string $role, string $username, bool $active = true, ?string $nama = null): User
     {
@@ -736,7 +736,7 @@ class ReferenceChapterFourTest extends TestCase
         $p1 = $this->makeProduct('TJ-IN-1', 'Tali Jepit', 'Pria Dewasa', 'Hitam', 0);
         $p2 = $this->makeProduct('TJ-IN-2', 'Tali Jepit', 'Pria Dewasa', 'Biru', 0);
 
-        $response = $this->actingAs($wh)->post(route('stock.incoming.store'), [
+        $response = $this->actingAs($wh)->postStockAndApprove(route('stock.incoming.store'), [
             'items' => [
                 ['id_barang' => $p1->id, 'tanggal' => '2026-09-04', 'jumlah' => 100, 'keterangan' => 'Batch A'],
                 ['id_barang' => $p2->id, 'tanggal' => '2026-09-04', 'jumlah' => 50, 'keterangan' => 'Batch B'],
@@ -757,7 +757,7 @@ class ReferenceChapterFourTest extends TestCase
         $wh = $this->makeUser('warehouse', 'uji_wh');
         $p1 = $this->makeProduct('TJ-OUT-1', 'Tali Jepit', 'Pria Dewasa', 'Putih', 100);
 
-        $response = $this->actingAs($wh)->post(route('stock.outgoing.store'), [
+        $response = $this->actingAs($wh)->postStockAndApprove(route('stock.outgoing.store'), [
             'pelanggan' => 'Toko Uji',
             'items' => [
                 ['id_barang' => $p1->id, 'tanggal' => '2026-09-04', 'jumlah' => 25, 'keterangan' => null],
@@ -779,14 +779,14 @@ class ReferenceChapterFourTest extends TestCase
         $p1 = $this->makeProduct('TJ-ROL-1', 'Tali Jepit', 'Pria Dewasa', 'Cokelat', 100);
         $p2 = $this->makeProduct('TJ-ROL-2', 'Tali Jepit', 'Wanita', 'Pink', 5);
 
-        $response = $this->actingAs($wh)->post(route('stock.outgoing.store'), [
+        $response = $this->actingAs($wh)->postStockAndApprove(route('stock.outgoing.store'), [
             'pelanggan' => 'Toko Rollback',
             'items' => [
                 ['id_barang' => $p1->id, 'tanggal' => '2026-09-04', 'jumlah' => 20, 'keterangan' => null],
                 ['id_barang' => $p2->id, 'tanggal' => '2026-09-04', 'jumlah' => 10, 'keterangan' => null],
             ],
         ]);
-        $response->assertSessionHas('error');
+        $response->assertSessionHasErrors('keputusan');
         $this->assertSame(100, $p1->fresh()->stok_saat_ini);
         $this->assertSame(5, $p2->fresh()->stok_saat_ini);
 
@@ -802,7 +802,7 @@ class ReferenceChapterFourTest extends TestCase
         $wh = $this->makeUser('warehouse', 'uji_wh');
         $p1 = $this->makeProduct('TJ-NTF-1', 'Tali Jepit', 'Pria Dewasa', 'Abu', 30, 25);
 
-        $response = $this->actingAs($wh)->post(route('stock.outgoing.store'), [
+        $response = $this->actingAs($wh)->postStockAndApprove(route('stock.outgoing.store'), [
             'pelanggan' => 'Toko Kritis',
             'items' => [
                 ['id_barang' => $p1->id, 'tanggal' => '2026-09-04', 'jumlah' => 10, 'keterangan' => null],
@@ -914,6 +914,34 @@ class ReferenceChapterFourTest extends TestCase
         $content = $response->streamedContent();
         $this->assertNotEmpty($content);
         $this->assertStringStartsWith('PK', $content);
+        $tmp = tempnam(sys_get_temp_dir(), 'payroll-');
+        $zip = $tmp.'.zip';
+        try {
+            file_put_contents($zip, $content);
+            $archive = new \PharData($zip);
+            $workbook = $archive['xl/workbook.xml']->getContent();
+            $summary = $archive['xl/worksheets/sheet1.xml']->getContent();
+            $detail = $archive['xl/worksheets/sheet2.xml']->getContent();
+            $strings = $archive['xl/sharedStrings.xml']->getContent();
+            $this->assertStringContainsString('name="Rekap Gaji"', $workbook);
+            $this->assertStringContainsString('name="Rincian Jam Kerja"', $workbook);
+            $this->assertStringContainsString('topLeftCell="C7"', $summary);
+            $this->assertStringContainsString('autoFilter ref="A6:N7"', $summary);
+            $this->assertMatchesRegularExpression('/<c r="M7"[^>]*><v>96000<\/v><\/c>/', $summary);
+            $this->assertStringContainsString('<f>SUM(M7:M7)</f><v>96000</v>', $summary);
+            $this->assertStringContainsString('<f>SUM(I7:I7)</f><v>8</v>', $detail);
+            $this->assertStringContainsString('2026-09-10', $strings);
+            $this->assertStringContainsString('Tunjangan', $strings);
+            $this->assertStringContainsString('Potongan', $strings);
+            unset($archive);
+        } finally {
+            unlink($zip);
+            unlink($tmp);
+        }
+
+        $empty = app(\App\Services\PayrollWorkbook::class)->build('2015-01', collect());
+        $this->assertStringContainsString('Belum ada slip', $empty->getSheet(0)->getCell('A7')->getValue());
+        $this->assertSame(0, $empty->getSheet(0)->getCell('M8')->getValue());
 
         return [
             'http_status' => 200,
@@ -926,7 +954,7 @@ class ReferenceChapterFourTest extends TestCase
     {
         $wh = $this->makeUser('warehouse', 'uji_wh');
         $p1 = $this->makeProduct('TJ-XLS-1', 'Tali Jepit', 'Pria Dewasa', 'Kuning', 0);
-        $this->actingAs($wh)->post(route('stock.incoming.store'), [
+        $this->actingAs($wh)->postStockAndApprove(route('stock.incoming.store'), [
             'items' => [
                 ['id_barang' => $p1->id, 'tanggal' => '2026-09-04', 'jumlah' => 20, 'keterangan' => null],
             ],

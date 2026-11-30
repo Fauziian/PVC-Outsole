@@ -95,6 +95,11 @@ class Karyawan extends Model
         return $this->hasMany(Absensi::class, 'id_karyawan');
     }
 
+    public function ketidakhadiran(): HasMany
+    {
+        return $this->hasMany(Ketidakhadiran::class, 'id_karyawan');
+    }
+
     public function komponenGaji(): HasMany
     {
         return $this->hasMany(KomponenGaji::class, 'id_karyawan');
