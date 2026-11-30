@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import { Toaster, toast } from "sonner";
 
-type Role = "admin" | "hr" | "warehouse";
+type Role = "admin" | "hr" | "warehouse" | "warehouse_head" | "leadership";
 type Screen = string;
 
 interface NavItem {
@@ -16,6 +16,13 @@ interface NavItem {
   icon: React.ElementType;
   route: string;
 }
+
+const stockReviewNav: NavItem[] = [
+  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, route: "dashboard" },
+  { id: "approvals", label: "Pengesahan Stok", icon: Shield, route: "stock.approvals.index" },
+  { id: "available", label: "Stok Barang Tersedia", icon: Package, route: "stock.available" },
+  { id: "weekly-report", label: "Laporan Gudang", icon: BarChart2, route: "stock.weekly-report" },
+];
 
 const navByRole: Record<Role, NavItem[]> = {
   admin: [
@@ -33,9 +40,12 @@ const navByRole: Record<Role, NavItem[]> = {
     { id: "payroll", label: "Slip & Rekap Gaji", icon: CreditCard, route: "payroll.index" },
     { id: "reports", label: "Laporan HR/Keuangan", icon: FileText, route: "reports.index" },
   ],
+  warehouse_head: stockReviewNav,
+  leadership: stockReviewNav,
   warehouse: [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, route: "dashboard" },
     { id: "available", label: "Stok Barang Tersedia", icon: Package, route: "stock.available" },
+    { id: "approvals", label: "Riwayat Pengajuan Stok", icon: Shield, route: "stock.approvals.index" },
     { id: "incoming", label: "Barang Masuk", icon: Package, route: "stock.incoming" },
     { id: "outgoing", label: "Barang Keluar", icon: Package, route: "stock.outgoing" },
     { id: "notifications", label: "Notifikasi Kritis", icon: Bell, route: "stock.notifications" },
@@ -46,7 +56,9 @@ const navByRole: Record<Role, NavItem[]> = {
 const roleLabels: Record<Role, string> = {
   admin: "Administrator",
   hr: "HR / Keuangan",
-  warehouse: "Staf Gudang",
+  warehouse: "Kepala Staf Gudang",
+  warehouse_head: "Kepala Gudang",
+  leadership: "Pimpinan",
 };
 
 export default function SumberPvcLayout({ children }: { children: React.ReactNode }) {

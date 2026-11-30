@@ -4,8 +4,10 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\KaryawanController;
 use App\Http\Controllers\AbsensiController;
+use App\Http\Controllers\AttendanceExceptionController;
 use App\Http\Controllers\PayrollController;
 use App\Http\Controllers\StockController;
+use App\Http\Controllers\StockApprovalController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\ReportController;
 use Illuminate\Support\Facades\Route;
@@ -29,6 +31,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::post('/users', [UserController::class, 'store'])->name('users.store');
         Route::put('/users/{user}', [UserController::class, 'update'])->name('users.update');
         Route::delete('/users/{user}', [UserController::class, 'destroy'])->name('users.destroy');
+        Route::post('/users/{user}/recovery-code', [UserController::class, 'issueRecoveryCode'])->name('users.recovery-code')->middleware('throttle:10,1');
         Route::put('/users/{user}/reset-password', [UserController::class, 'resetPassword'])->name('users.reset-password');
         
         // Pengaturan Gaji
@@ -55,6 +58,12 @@ Route::middleware(['auth', 'active'])->group(function () {
 
         // Kehadiran / Absensi
         Route::get('/attendance', [AbsensiController::class, 'index'])->name('attendance.index');
+        Route::get('/attendance/ketidakhadiran', [AttendanceExceptionController::class, 'index'])->name('attendance.exceptions.index');
+        Route::post('/attendance/ketidakhadiran', [AttendanceExceptionController::class, 'store'])->name('attendance.exceptions.store');
+        Route::put('/attendance/ketidakhadiran/aturan', [AttendanceExceptionController::class, 'updateRules'])->name('attendance.exceptions.rules');
+        Route::get('/attendance/ketidakhadiran/{ketidakhadiran}', [AttendanceExceptionController::class, 'show'])->name('attendance.exceptions.show');
+        Route::get('/attendance/ketidakhadiran/{ketidakhadiran}/bukti', [AttendanceExceptionController::class, 'proof'])->name('attendance.exceptions.proof');
+        Route::post('/attendance/ketidakhadiran/{ketidakhadiran}/verifikasi', [AttendanceExceptionController::class, 'review'])->name('attendance.exceptions.review');
         Route::post('/attendance/check-in', [AbsensiController::class, 'checkIn'])->name('attendance.check-in');
         Route::put('/attendance/{attendance}/check-out', [AbsensiController::class, 'checkOut'])->name('attendance.check-out');
         Route::delete('/attendance/{attendance}', [AbsensiController::class, 'destroy'])->name('attendance.destroy');
@@ -73,8 +82,8 @@ Route::middleware(['auth', 'active'])->group(function () {
 
     // 4. Modul Gudang / Stock (Role: warehouse)
     Route::middleware(['role:warehouse'])->group(function () {
-        // Daftar stok barang jadi yang tersedia
-        Route::get('/stock/available', [StockController::class, 'index'])->name('stock.available');
+
+        Route::post('/stock/adjustments', [StockController::class, 'adjust'])->name('stock.adjustments.store');
 
         // Transaksi Barang Masuk
         Route::get('/stock/incoming', [StockController::class, 'incoming'])->name('stock.incoming');
@@ -89,11 +98,27 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::put('/stock/notifications/{notification}/read', [StockController::class, 'markAsRead'])->name('stock.notifications.read');
         Route::post('/stock/notifications/read-all', [StockController::class, 'readAllNotifications'])->name('stock.notifications.read-all');
 
-        // Laporan mingguan mutasi barang jadi
+    });
+
+    Route::middleware(['role:warehouse,warehouse_head,leadership'])->group(function () {
+        Route::get('/stock/available', [StockController::class, 'index'])->name('stock.available');
+        Route::get('/stock/approvals', [StockApprovalController::class, 'index'])->name('stock.approvals.index');
+        Route::get('/stock/approvals/harian/pdf', [StockApprovalController::class, 'dailyPdf'])->name('stock.approvals.daily-pdf');
+        Route::get('/stock/approvals/{pengajuan}', [StockApprovalController::class, 'show'])->name('stock.approvals.show');
+        Route::get('/stock/approvals/{pengajuan}/foto/{jenis}', [StockApprovalController::class, 'photo'])
+            ->whereIn('jenis', ['bukti', 'kepala', 'pimpinan', 'serah-terima'])->name('stock.approvals.photo');
+        Route::get('/stock/approvals/{pengajuan}/pdf/{jenis}', [StockApprovalController::class, 'pdf'])
+            ->whereIn('jenis', ['pemeriksaan', 'pengesahan'])->name('stock.approvals.pdf');
+
         Route::get('/stock/weekly-report', [StockController::class, 'weeklyReport'])->name('stock.weekly-report');
         Route::get('/stock/report/excel', [StockController::class, 'exportStockReportExcel'])->name('stock.report.excel');
         Route::get('/stock/report/pdf', [StockController::class, 'exportStockReportPdf'])->name('stock.report.pdf');
     });
+
+    Route::post('/stock/approvals/{pengajuan}/serah-terima', [StockApprovalController::class, 'handover'])
+        ->middleware('role:warehouse')->name('stock.approvals.handover');
+    Route::post('/stock/approvals/{pengajuan}/decision', [StockApprovalController::class, 'decide'])
+        ->middleware('role:warehouse_head,leadership')->name('stock.approvals.decide');
 
     // 5. Laporan HR/Keuangan
     Route::get('/reports', [ReportController::class, 'index'])

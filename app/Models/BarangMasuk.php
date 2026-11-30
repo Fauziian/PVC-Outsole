@@ -18,6 +18,7 @@ class BarangMasuk extends Model
 
     protected $fillable = [
         'id_barang',
+        'referensi',
         'tanggal',
         'jumlah',
         'pemasok',
