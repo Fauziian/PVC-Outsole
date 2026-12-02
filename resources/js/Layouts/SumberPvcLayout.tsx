@@ -56,7 +56,7 @@ const navByRole: Record<Role, NavItem[]> = {
 const roleLabels: Record<Role, string> = {
   admin: "Administrator",
   hr: "HR / Keuangan",
-  warehouse: "Kepala Staf Gudang",
+  warehouse: "Staf Gudang",
   warehouse_head: "Kepala Gudang",
   leadership: "Pimpinan",
 };
